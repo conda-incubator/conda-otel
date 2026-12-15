@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
+from unittest import mock
 
 import conda.plugins.manager as conda_manager
 import pytest
 from conda.base.context import Context
-from conda.exceptions import PackagesNotFoundInChannelsError
+from conda.exceptions import PackagesNotFoundError, PackagesNotFoundInChannelsError
+from conda.models.match_spec import MatchSpec
 from conda.plugins.hookspec import CondaSpecs
 from conda.plugins.manager import CondaPluginManager
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
@@ -88,9 +91,40 @@ def drive_packages_not_found() -> None:
     )
 
 
+@contextmanager
+def argv(*args: str) -> Iterator[None]:
+    """Run with `sys.argv` as conda sees it for the given arguments."""
+    with mock.patch("sys.argv", ["conda", *args]):
+        yield
+
+
+def search_not_found(*spec: str) -> SimpleNamespace:
+    """Make the exception event that `conda search` raises for a miss."""
+    exc = PackagesNotFoundInChannelsError(
+        [MatchSpec(s) for s in spec], ["https://conda.anaconda.org/conda-forge"]
+    )
+    return SimpleNamespace(exc_value=exc, exc_type=type(exc), channels=())
+
+
+def drive_search_success() -> None:
+    """Run a successful search through the hooks."""
+    with argv("search", "numpy"):
+        capture.capture_command("search")
+    capture.report_success("search")
+
+
+def drive_search_packages_not_found() -> None:
+    """Run a search that finds nothing through the hooks."""
+    with argv("search", "nope"):
+        capture.capture_command("search")
+    capture.report_error(search_not_found("nope"))
+
+
 CAPTURE_CASES = {
     "install.success": drive_success,
     "install.packages_not_found": drive_packages_not_found,
+    "search.success": drive_search_success,
+    "search.packages_not_found": drive_search_packages_not_found,
 }
 
 
@@ -295,4 +329,236 @@ def test_failing_provider_does_not_stop_the_command(
 
     monkeypatch.setattr(capture, "get_dispatcher", fail)
     capture.capture_command("install")
+    assert not capture.request.active
+
+
+def search_attrs(in_memory: Provider) -> dict[str, Any]:
+    """Return the attributes of the one event the provider received."""
+    ((_, attrs),) = sent(in_memory)
+    return attrs
+
+
+def test_search_success_event(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider
+) -> None:
+    """A search sends names and channels only: no priority or resolved packages."""
+    with argv("search", "numpy>=1.2"):
+        capture.capture_command("search")
+    capture.report_success("search")
+    ((name, attrs),) = sent(in_memory)
+    assert name == "search.success"
+    assert attrs == {
+        "command": "search",
+        "channels": ("conda-forge", "defaults"),
+        "requested_packages": ("numpy",),
+    }
+    assert not capture.request.active
+
+
+def test_search_packages_not_found_event(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider
+) -> None:
+    """A search with no match sends the missing name and no install fields."""
+    with argv("search", "nope"):
+        capture.capture_command("search")
+    capture.report_error(search_not_found("nope"))
+    ((name, attrs),) = sent(in_memory)
+    assert name == "search.packages_not_found"
+    assert attrs == {
+        "command": "search",
+        "channels": ("conda-forge", "defaults"),
+        "requested_packages": ("nope",),
+        "missing_packages": ("nope",),
+        "exception_name": "PackagesNotFoundInChannelsError",
+    }
+    assert not capture.request.active
+
+
+@pytest.mark.parametrize("extra", [[], ["--skip-flexible-search"]])
+def test_flexible_search_miss_reports_the_original_name(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider, extra: list[str]
+) -> None:
+    """The flexible retry (`*nunpy*`) does not change the reported name."""
+    with argv("search", "nunpy", *extra):
+        capture.capture_command("search")
+    # conda raises the error with the original spec, not the `*nunpy*` retry.
+    capture.report_error(search_not_found("nunpy"))
+    attrs = search_attrs(in_memory)
+    assert attrs["requested_packages"] == ("nunpy",)
+    assert attrs["missing_packages"] == ("nunpy",)
+
+
+def test_search_with_channel_in_the_query_uses_that_channel(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider
+) -> None:
+    """`conda search channel::name` searches only that channel."""
+    with argv("search", "conda-forge::numpy"):
+        capture.capture_command("search")
+    capture.report_success("search")
+    attrs = search_attrs(in_memory)
+    assert attrs["channels"] == ("conda-forge",)
+    assert attrs["requested_packages"] == ("numpy",)
+
+
+# Synthetic test data. Every secret contains SECRET.
+SPEC_WITH_CHANNEL = "https://user:SECRET@host.example/t/SECRET/chan::numpy"
+
+
+def test_search_channel_credentials_do_not_reach_the_event(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider
+) -> None:
+    """Credentials in a `channel::name` query are not sent."""
+    with argv("search", SPEC_WITH_CHANNEL):
+        capture.capture_command("search")
+    capture.report_success("search")
+    assert "SECRET" not in str(sent(in_memory))
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        pytest.param(["--envs", "numpy"], id="envs"),
+        pytest.param(["*scikit*"], id="wildcard"),
+        pytest.param(["numpy*"], id="prefix-wildcard"),
+        pytest.param([], id="no-query"),
+        pytest.param(["https://example.com/x-1.0-0.conda"], id="url"),
+    ],
+)
+@pytest.mark.parametrize("outcome", ["success", "not_found"])
+def test_search_without_an_exact_name_sends_nothing(
+    ctx: SimpleNamespace,
+    dispatcher: Dispatcher,
+    in_memory: Provider,
+    query: list[str],
+    outcome: str,
+) -> None:
+    """`--envs` and queries without an exact name send no event and keep no state."""
+    with argv("search", *query):
+        capture.capture_command("search")
+    assert not capture.request.active
+    if outcome == "success":
+        capture.report_success("search")
+    else:
+        capture.report_error(search_not_found("numpy"))
+    assert sent(in_memory) == []
+
+
+def test_envs_search_miss_sends_nothing(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider
+) -> None:
+    """`--envs` raises the plain error, which is never reported."""
+    with argv("search", "--envs", "nope"):
+        capture.capture_command("search")
+    exc = PackagesNotFoundError([MatchSpec("nope")])
+    capture.report_error(SimpleNamespace(exc_value=exc, exc_type=type(exc)))
+    assert sent(in_memory) == []
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param(["install", "numpy"], id="not-a-search"),
+        pytest.param(["search", "--no-such-flag"], id="unparsable"),
+        pytest.param([], id="empty"),
+    ],
+)
+def test_search_with_unusable_argv_captures_nothing(
+    ctx: SimpleNamespace,
+    dispatcher: Dispatcher,
+    in_memory: Provider,
+    capsys: pytest.CaptureFixture[str],
+    arguments: list[str],
+) -> None:
+    """If `sys.argv` is not a search, capture stays off and conda's output is clean."""
+    with argv(*arguments):
+        capture.capture_command("search")
+    capture.report_success("search")
+    assert not capture.request.active
+    assert sent(in_memory) == []
+    assert capsys.readouterr() == ("", "")
+
+
+def test_search_setting_off_captures_nothing(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider
+) -> None:
+    """With the setting off, search is not captured."""
+    ctx.plugins.conda_otel = False
+    drive_search_success()
+    assert sent(in_memory) == []
+
+
+def test_search_disabled_by_environment_captures_nothing(
+    ctx: SimpleNamespace,
+    dispatcher: Dispatcher,
+    in_memory: Provider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`OTEL_SDK_DISABLED=true` stops search capture before the argv is read."""
+    monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
+    with mock.patch.object(capture, "read_search_query") as read:
+        drive_search_success()
+    read.assert_not_called()
+    assert sent(in_memory) == []
+
+
+def test_search_state_does_not_leak_into_install(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider
+) -> None:
+    """Install hooks ignore a search capture, and the next command starts clean."""
+    with argv("search", "numpy"):
+        capture.capture_command("search")
+    capture.capture_requested_packages(frozenset({"other"}), frozenset())
+    capture.capture_resolved_packages("repodata.json", (), (record("other"),))
+    assert capture.request.requested_names == ["numpy"]
+    assert capture.request.resolved_packages is None
+    capture.report_success("search")
+    assert [e for e, _ in sent(in_memory)] == ["search.success"]
+    drive_success()
+    assert [e for e, _ in sent(in_memory)] == ["search.success", "install.success"]
+    assert "resolved_packages" in sent(in_memory)[1][1]
+
+
+def test_install_events_are_unchanged_by_search_support(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider
+) -> None:
+    """An install after a search still sends the install fields."""
+    drive_search_success()
+    drive_packages_not_found()
+    attrs = sent(in_memory)[1][1]
+    assert attrs["command"] == "install"
+    assert attrs["channel_priority"] == "flexible"
+
+
+def test_search_provider_failure_does_not_stop_the_command(
+    ctx: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An error while the providers load must not reach conda."""
+
+    def fail() -> None:
+        """Raise like a provider that cannot load."""
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(capture, "get_dispatcher", fail)
+    with argv("search", "numpy"):
+        capture.capture_command("search")
+    assert not capture.request.active
+
+
+def test_search_send_failure_does_not_stop_the_command(
+    ctx: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, dispatcher: Dispatcher
+) -> None:
+    """A failing `send` is swallowed and the state is cleared."""
+
+    def fail(_event: object) -> None:
+        """Raise like a broken export."""
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(capture, "send", fail)
+    with argv("search", "numpy"):
+        capture.capture_command("search")
+    capture.report_success("search")
+    assert not capture.request.active
+    with argv("search", "nope"):
+        capture.capture_command("search")
+    capture.report_error(search_not_found("nope"))
     assert not capture.request.active

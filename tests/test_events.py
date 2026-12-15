@@ -61,8 +61,28 @@ def future_event_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
             id="by-command",
         ),
         pytest.param(
+            EventSelector.for_command(Command.SEARCH),
+            {"search.success", "search.packages_not_found"},
+            id="by-search-command",
+        ),
+        pytest.param(
+            EventSelector.exact(Command.SEARCH, Outcome.PACKAGES_NOT_FOUND),
+            {"search.packages_not_found"},
+            id="exact-search",
+        ),
+        pytest.param(
+            EventSelector.for_outcome(Outcome.PACKAGES_NOT_FOUND),
+            {"install.packages_not_found", "search.packages_not_found"},
+            id="by-outcome",
+        ),
+        pytest.param(
             ALL_EVENTS,
-            {"install.success", "install.packages_not_found"},
+            {
+                "install.success",
+                "install.packages_not_found",
+                "search.success",
+                "search.packages_not_found",
+            },
             id="all-events",
         ),
     ],
@@ -100,18 +120,24 @@ def test_for_outcome_matches_all_commands_with_outcome(
     [
         pytest.param(
             [ALL_EVENTS, EventSelector.exact(Command.INSTALL, Outcome.SUCCESS)],
-            {"install.success", "install.packages_not_found"},
+            {
+                "install.success",
+                "install.packages_not_found",
+                "search.success",
+                "search.packages_not_found",
+            },
             id="all-plus-exact",
         ),
         pytest.param([], set(), id="empty"),
-        # All three selectors match install.success.
+        # All three selectors match install.success. The outcome selector also
+        # matches search.success.
         pytest.param(
             [
                 EventSelector.exact(Command.INSTALL, Outcome.SUCCESS),
                 EventSelector.for_command(Command.INSTALL),
                 EventSelector.for_outcome(Outcome.SUCCESS),
             ],
-            {"install.success", "install.packages_not_found"},
+            {"install.success", "install.packages_not_found", "search.success"},
             id="overlapping",
         ),
     ],
@@ -124,7 +150,12 @@ def test_matched_events_combines_selectors(
 
 
 def test_event_name_literal_values() -> None:
-    """Check the exact names used for install events."""
+    """Check the exact names used for install and search events."""
+    assert event_name(Command.SEARCH, Outcome.SUCCESS) == "search.success"
+    assert (
+        event_name(Command.SEARCH, Outcome.PACKAGES_NOT_FOUND)
+        == "search.packages_not_found"
+    )
     assert event_name(Command.INSTALL, Outcome.SUCCESS) == "install.success"
     assert (
         event_name(Command.INSTALL, Outcome.PACKAGES_NOT_FOUND)
