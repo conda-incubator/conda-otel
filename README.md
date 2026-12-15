@@ -1,6 +1,6 @@
 # conda-otel
 
-A [conda](https://docs.conda.io) plugin that collects data about `conda install` and sends it to provider packages. It is vendor-neutral.
+A [conda](https://docs.conda.io) plugin that collects data about `conda install` and `conda search` and sends it to provider packages. It is vendor-neutral.
 
 > **Status:** proof of concept. Do not use in production.
 
@@ -95,7 +95,7 @@ An exact selector matches one registered pair:
 EventSelector.exact(Command.INSTALL, Outcome.SUCCESS)
 ```
 
-`EventSelector.for_command(...)` matches every outcome of that command, including outcomes added later, and `EventSelector.for_outcome(...)` matches that outcome for every command. `[ALL_EVENTS]` matches every event in the registry, including events added later. Prefer exact selectors, otherwise a new event may reach your provider with future updates.
+`EventSelector.for_command(...)` matches every outcome of that command, including outcomes added later, and `EventSelector.for_outcome(...)` matches that outcome for every command. `[ALL_EVENTS]` matches every event in the registry, including events added later. Prefer exact selectors, otherwise a new event may reach your provider with future updates. For example, `for_outcome(Outcome.SUCCESS)` now also matches `search.success`.
 
 Use a list and not a bare selector (`events=EventSelector.exact(...)` is rejected).
 
@@ -111,7 +111,7 @@ If the declaration is invalid, conda-otel logs a warning and skips that provider
 
 ## Telemetry schema
 
-The [schema examples](schema/signal_schema.json) and [field reference](schema/README.md) describe the vendor-neutral event and resource fields. Core captures `install` events only. The `create` and `search` examples are proposals.
+The [schema examples](schema/signal_schema.json) and [field reference](schema/README.md) describe the vendor-neutral event and resource fields. Core captures `install` and `search` events. The `create` examples are proposals.
 
 ## License
 

@@ -14,10 +14,10 @@ In the field `event_status`, `captured` means core can capture the event and pro
 | `install.packages_not_found` | Captured | An install raises `PackagesNotFoundInChannelsError` and core can extract the requested and missing package names. |
 | `create.success` | Proposal | An environment creation succeeds. |
 | `create.packages_not_found` | Proposal | Requested packages are not found during environment creation. |
-| `search.success` | Proposal | A package search succeeds. |
-| `search.packages_not_found` | Proposal | A package search fails because the requested packages were not found. |
+| `search.success` | Captured | A `conda search` for an exact package name finds a match, including a match from conda's flexible retry. |
+| `search.packages_not_found` | Captured | A `conda search` for an exact package name finds nothing, flexible retry included. The event names the original query. |
 
-For each captured install outcome, core supplies all applicable example attributes except `truncated`. Providers can choose to customize fields before export.
+For each captured install or search outcome, core supplies all applicable example attributes except `truncated`. Providers can choose to customize fields before export.
 
 | Attribute | Type | Meaning | Appears in examples |
 | --- | --- | --- | --- |
@@ -44,3 +44,7 @@ A provider's log records share the same resource attributes. Core supplies none 
 | `python.version` | string | Version of Python running conda. |
 
 The fields `os.type` and `os.version` use OpenTelemetry’s standard attribute names.
+
+## Search events
+
+Core sends no `channel_priority` and no `resolved_packages` for `search`. It sends no `search` event for `--envs` searches (they search environments, not channels) or for queries without an exact package name, such as `*scikit*`, `numpy*` or no query. `conda search channel::name` reports that channel only.
