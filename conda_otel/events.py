@@ -15,6 +15,7 @@ class Command(StrEnum):
     """Supported conda commands that providers can subscribe to."""
 
     INSTALL = "install"
+    SEARCH = "search"
 
 
 class Outcome(StrEnum):
@@ -36,6 +37,8 @@ SUPPORTED_COMMAND_OUTCOME_PAIRS: frozenset[tuple[Command, Outcome]] = frozenset(
     {
         (Command.INSTALL, Outcome.SUCCESS),
         (Command.INSTALL, Outcome.PACKAGES_NOT_FOUND),
+        (Command.SEARCH, Outcome.SUCCESS),
+        (Command.SEARCH, Outcome.PACKAGES_NOT_FOUND),
     }
 )
 
