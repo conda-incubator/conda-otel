@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import platform
 from typing import TYPE_CHECKING
 
+import conda
 from opentelemetry._logs import LogRecord
 from opentelemetry.sdk._logs import LoggerProvider, LogRecordLimits, ReadWriteLogRecord
 from opentelemetry.sdk._logs.export import (
@@ -74,7 +76,13 @@ class Pipeline:
         self.exporter = TrackingExporter(provider.exporter)
         with ignore_otel_environment():
             self.logger_provider = LoggerProvider(
-                resource=Resource.create(provider.resource_attributes),
+                resource=Resource.create(
+                    {
+                        **provider.resource_attributes,
+                        "conda.version": conda.__version__,
+                        "os.version": platform.release(),
+                    }
+                ),
                 shutdown_on_exit=False,
             )
             self.logger_provider.add_log_record_processor(

@@ -32,7 +32,7 @@ For each captured install outcome, core supplies all applicable example attribut
 
 ## Resource attributes
 
-A provider's log records share the same resource attributes. Core supplies none of the example resource attributes today. It passes the provider's attributes to the OpenTelemetry SDK, which can add its own.
+A provider's log records share the same resource attributes. Core adds the runtime values for `conda.version` and `os.version`, replacing any values the provider supplies for those two fields. The OpenTelemetry SDK can add its own attributes.
 
 | Attribute | Type | Meaning |
 | --- | --- | --- |
