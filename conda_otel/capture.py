@@ -1,10 +1,13 @@
-"""Capture conda install data and send it as neutral events."""
+"""Capture conda install and search data and send it as neutral events."""
 
 from __future__ import annotations
 
+import io
 import logging
 import os
 import re
+import sys
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING
@@ -26,22 +29,24 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class InstallRequest:
-    """State of the current `conda install` command.
+class CommandRequest:
+    """State of the current captured conda command.
 
-    Filled by the pre-command, pre-solve and post-solve hooks.
-    Read and cleared by the exception observer or the post-command hook.
+    Filled by the pre-command hook. For `install` the pre-solve and post-solve
+    hooks add the packages. Read and cleared by the exception observer or the
+    post-command hook.
     """
 
     #: True when the setting is on and at least one provider is running.
     #: When False, the later hooks do nothing.
     active: bool = False
+    command: Command | None = None
     channels: list[str] | None = None
     requested_names: list[str] | None = None
     resolved_packages: list[str] | None = None
 
 
-request = InstallRequest()
+request = CommandRequest()
 
 
 @lru_cache(maxsize=1)
@@ -75,9 +80,39 @@ def package_names(specs: list[Any]) -> list[str] | None:
 def clear_request() -> None:
     """Reset the captured state."""
     request.active = False
+    request.command = None
     request.channels = None
     request.requested_names = None
     request.resolved_packages = None
+
+
+def read_search_query() -> tuple[list[str], list[str]] | None:
+    """Return the exact package names and channels of the running `conda search`.
+
+    conda gives hooks only the command name, so parse `sys.argv` with conda's own
+    parser. Return None when no event should be sent: the arguments are not a
+    `conda search` (for example conda runs embedded), do not parse, search
+    environments (`--envs`) instead of channels, or the query has no exact
+    package name (`*scikit*`, `numpy*` or no query).
+    """
+    from conda.cli.conda_argparse import generate_parser
+
+    try:
+        # A parse error prints usage and raises SystemExit. Keep conda's output clean.
+        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            args, _ = generate_parser().parse_known_args(sys.argv[1:])
+        if args.cmd != "search" or args.envs:
+            return None
+        names = package_names([args.match_spec])
+        if not names:
+            return None
+        # conda searches only the channel of a `channel::name` query.
+        channel = MatchSpec(args.match_spec).get_exact_value("channel")
+        channels = [channel.canonical_name] if channel else list(context.channels)
+    except (Exception, SystemExit):
+        logger.debug("Failed to read the search query.", exc_info=True)
+        return None
+    return names, channels
 
 
 def capture_command(command: str) -> None:
@@ -90,13 +125,25 @@ def capture_command(command: str) -> None:
     # Note: this hook must never stop the command, for example if a provider fails.
     try:
         if (
-            context.plugins.conda_otel
-            and os.environ.get("OTEL_SDK_DISABLED", "").lower() != "true"
-            and get_dispatcher()
+            not context.plugins.conda_otel
+            or os.environ.get("OTEL_SDK_DISABLED", "").lower() == "true"
         ):
-            request.active = True
-            # Both events use the configured channels.
-            request.channels = list(context.channels)
+            return
+        kind = Command(command)
+        names = None
+        channels = None
+        if kind is Command.SEARCH:
+            query = read_search_query()
+            if query is None:
+                return
+            names, channels = query
+        if not get_dispatcher():
+            return
+        request.active = True
+        request.command = kind
+        request.requested_names = names
+        # Both events use the configured channels, unless the command chose them.
+        request.channels = channels if channels is not None else list(context.channels)
     except Exception:
         logger.debug("Telemetry capture is off: it failed to start.", exc_info=True)
         clear_request()
@@ -106,7 +153,7 @@ def capture_requested_packages(specs_to_add, _specs_to_remove) -> None:
     """Pre-solve hook: save the requested package names."""
     # Note: this hook must never stop the command.
     try:
-        if request.active:
+        if request.active and request.command is Command.INSTALL:
             request.requested_names = package_names(list(specs_to_add))
     except Exception:
         logger.debug("Failed to capture the requested packages.", exc_info=True)
@@ -121,7 +168,7 @@ def capture_resolved_packages(
     """Post-solve hook: save the packages that will be installed."""
     # Note: this hook must never stop the command.
     try:
-        if request.active:
+        if request.active and request.command is Command.INSTALL:
             request.resolved_packages = [
                 f"{record.name}={record.version}={record.build}"
                 for record in link_precs
@@ -146,26 +193,24 @@ def report_error(event: CondaExceptionEvent) -> None:
     Clear the state on every error.
     """
     try:
-        if not request.active or request.requested_names is None:
+        command = request.command
+        if not request.active or command is None or request.requested_names is None:
             return
         if not isinstance(event.exc_value, PackagesNotFoundInChannelsError):
             return
         missing = package_names(list(event.exc_value.packages))
         if missing is None:
             return
-        send(
-            Event(
-                event_name(Command.INSTALL, Outcome.PACKAGES_NOT_FOUND),
-                {
-                    "command": "install",
-                    "channels": request.channels,
-                    "channel_priority": str(context.channel_priority),
-                    "requested_packages": request.requested_names,
-                    "missing_packages": missing,
-                    "exception_name": event.exc_type.__name__,
-                },
-            )
-        )
+        attributes: dict[str, Any] = {
+            "command": command.value,
+            "channels": request.channels,
+            "requested_packages": request.requested_names,
+            "missing_packages": missing,
+            "exception_name": event.exc_type.__name__,
+        }
+        if command is Command.INSTALL:
+            attributes["channel_priority"] = str(context.channel_priority)
+        send(Event(event_name(command, Outcome.PACKAGES_NOT_FOUND), attributes))
     except Exception as exc:
         logger.debug("Failed to send event for %s", event.exc_type, exc_info=exc)
     finally:
@@ -174,30 +219,29 @@ def report_error(event: CondaExceptionEvent) -> None:
 
 
 def report_success(command: str) -> None:
-    """Post-command hook: send an event for a finished install."""
+    """Post-command hook: send an event for a finished install or search."""
     try:
-        # These flags reach this hook when nothing was installed.
-        if context.dry_run or context.download_only:
+        kind = request.command
+        if not request.active or kind is None:
             return
         if (
-            not request.active
-            or request.requested_names is None
-            or request.resolved_packages is None
+            request.requested_names is None
             or request.channels is None
+            or (kind is Command.INSTALL and request.resolved_packages is None)
         ):
             return
-        send(
-            Event(
-                event_name(Command.INSTALL, Outcome.SUCCESS),
-                {
-                    "command": "install",
-                    "channels": request.channels,
-                    "channel_priority": str(context.channel_priority),
-                    "requested_packages": request.requested_names,
-                    "resolved_packages": request.resolved_packages,
-                },
-            )
-        )
+        attributes: dict[str, Any] = {
+            "command": kind.value,
+            "channels": request.channels,
+            "requested_packages": request.requested_names,
+        }
+        if kind is Command.INSTALL:
+            # These flags reach this hook when nothing was installed.
+            if context.dry_run or context.download_only:
+                return
+            attributes["channel_priority"] = str(context.channel_priority)
+            attributes["resolved_packages"] = request.resolved_packages
+        send(Event(event_name(kind, Outcome.SUCCESS), attributes))
     except Exception as exc:
         logger.debug("Failed to send event for %s", command, exc_info=exc)
     finally:

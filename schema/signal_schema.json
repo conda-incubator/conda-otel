@@ -1,12 +1,12 @@
 {
-  "schema_version": "0.0.1",
+  "schema_version": "0.0.2",
   "event_status": {
     "install.packages_not_found": "captured",
     "create.packages_not_found": "proposal",
     "install.success": "captured",
     "create.success": "proposal",
-    "search.success": "proposal",
-    "search.packages_not_found": "proposal"
+    "search.success": "captured",
+    "search.packages_not_found": "captured"
   },
   "resource": {
     "client.sdk.version": "<string>",
