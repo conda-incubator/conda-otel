@@ -72,8 +72,8 @@ def test_no_providers_is_falsy_and_does_nothing() -> None:
     assert dispatcher.flush() == {}
 
 
-def test_core_resource_versions_are_exported(in_memory: Provider) -> None:
-    """Core exports runtime versions without changing the provider attributes."""
+def test_core_resource_attributes_are_exported(in_memory: Provider) -> None:
+    """Core exports runtime values without changing the provider attributes."""
     attributes = {"foo": "bar", "conda.version": "provider version"}
     original = attributes.copy()
     in_memory.resource_attributes = attributes
@@ -83,11 +83,13 @@ def test_core_resource_versions_are_exported(in_memory: Provider) -> None:
 
     (record,) = in_memory.exporter.get_finished_logs()
     resource = record.resource.attributes
+    assert isinstance(resource["os.type"], str)
+    assert resource["os.type"] == platform.system()
     assert isinstance(resource["os.version"], str)
     assert resource["os.version"] == platform.release()
     assert isinstance(resource["conda.version"], str)
     assert resource["conda.version"] == conda.__version__
-    # Adding runtime versions must preserve unrelated provider attributes.
+    # Adding runtime values must preserve unrelated provider attributes.
     assert resource["foo"] == "bar"
     assert attributes == original
 

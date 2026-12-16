@@ -80,6 +80,7 @@ class Pipeline:
                     {
                         **provider.resource_attributes,
                         "conda.version": conda.__version__,
+                        "os.type": platform.system(),
                         "os.version": platform.release(),
                     }
                 ),
