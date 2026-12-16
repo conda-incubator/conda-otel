@@ -1,12 +1,20 @@
 {
+  "schema_version": "0.0.1",
+  "event_status": {
+    "install.packages_not_found": "captured",
+    "create.packages_not_found": "proposal",
+    "install.success": "captured",
+    "create.success": "proposal",
+    "search.success": "proposal",
+    "search.packages_not_found": "proposal"
+  },
   "resource": {
     "client.sdk.version": "<string>",
     "conda.version": "<string>",
     "os.type": "<string>",
     "os.version": "<string>",
     "platform": "conda",
-    "python.version": "<string>",
-    "schema.version": "<string>"
+    "python.version": "<string>"
   },
   "events": {
     "install.packages_not_found": {

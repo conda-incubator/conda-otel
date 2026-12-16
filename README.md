@@ -125,6 +125,10 @@ The core checks these attributes before calling any provider transform.
 
 The core drops any attribute this table does not declare. Providers also get the full conda `context` in `conda_otel_providers`, and they must not send raw values from it.
 
+## Telemetry schema
+
+The [schema examples](schema/signal_schema.json) and [field reference](schema/README.md) describe the vendor-neutral event and resource fields. Core captures `install` events only. The `create` and `search` examples are proposals.
+
 ## License
 
 BSD 3-Clause. See [LICENSE](LICENSE).
