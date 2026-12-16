@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING
@@ -12,13 +13,7 @@ from conda.base.context import context
 from conda.exceptions import InvalidMatchSpec, PackagesNotFoundInChannelsError
 from conda.models.match_spec import MatchSpec
 
-from conda_otel.core import (
-    PACKAGE_NAME,
-    Dispatcher,
-    Event,
-    load_providers,
-    redact_channel,
-)
+from conda_otel.core import Dispatcher, Event, load_providers, redact_channel
 from conda_otel.events import Command, Outcome, event_name
 
 if TYPE_CHECKING:
@@ -28,6 +23,9 @@ if TYPE_CHECKING:
     from conda.plugins.types import CondaExceptionEvent
 
 logger = logging.getLogger(__name__)
+
+# Keep raw package specs out of telemetry.
+PACKAGE_NAME: re.Pattern[str] = re.compile(r"[a-z0-9_.-]+")
 
 
 @dataclass

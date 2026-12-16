@@ -115,8 +115,7 @@ class Redacted(StrEnum):
     INVALID = "<invalid>"
 
 
-# Keep raw package specs and arbitrary exception names out of telemetry.
-PACKAGE_NAME: re.Pattern[str] = re.compile(r"[a-z0-9_.-]+")
+# Keep arbitrary exception names out of telemetry.
 KNOWN_EXCEPTIONS: frozenset[str] = frozenset({"PackagesNotFoundInChannelsError"})
 
 
@@ -156,19 +155,6 @@ def redact_channel(value: str) -> str:
     return re.sub(r"/t/[^/]+", "", "/" + value).removeprefix("/")
 
 
-def checked_package_names(value: Any) -> Any:
-    """Keep package names only when every item matches the name check."""
-    # Reject malformed direct API input; normal capture supplies lists.
-    return (
-        value
-        if isinstance(value, (list, tuple))
-        and all(
-            isinstance(name, str) and PACKAGE_NAME.fullmatch(name) for name in value
-        )
-        else None
-    )
-
-
 ATTRIBUTES: dict[str, Callable[[Any], Any]] = {
     "command": lambda v: v if v in {"install"} else None,
     # Reject a bare string instead of treating its characters as channels.
@@ -178,9 +164,10 @@ ATTRIBUTES: dict[str, Callable[[Any], Any]] = {
     "channel_priority": lambda v: (
         v if v in {"strict", "flexible", "disabled"} else None
     ),
-    "requested_packages": checked_package_names,
-    "missing_packages": checked_package_names,
-    # These values come from package metadata, not user input.
+    # Capture reduces requested and missing specs to exact names.
+    # Resolved packages come from package metadata, not user input.
+    "requested_packages": lambda v: v,
+    "missing_packages": lambda v: v,
     "resolved_packages": lambda v: v,
     "exception_name": lambda v: v if v in KNOWN_EXCEPTIONS else None,
 }
@@ -195,8 +182,10 @@ def sanitize_attributes(attributes: dict[str, Any]) -> dict[str, Any]:
         if sanitizer is not None and value is not None:
             try:
                 safe = sanitizer(value)
-            except Exception:
-                pass
+            except Exception as exc:
+                # Log only the type: the message can contain the raw value.
+                logger.debug("Dropping attribute %s: %s", key, type(exc).__name__)
+                continue
         if safe is None:
             logger.debug("Dropping attribute %s", key)
         else:

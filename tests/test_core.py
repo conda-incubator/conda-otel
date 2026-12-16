@@ -51,9 +51,7 @@ RAW_ATTRIBUTES = {
     "channel_priority": "flexible",
     "requested_packages": [PACKAGE],
     "resolved_packages": [RECORD],
-    "missing_packages": [
-        "https://user:SECRET@host.example/x-1.0-0.conda"
-    ],  # URL, not a name
+    "missing_packages": [PACKAGE],
     "exception_name": "FooPluginError",  # not in the allowlist
     "undeclared": SECRET,
 }
@@ -63,6 +61,7 @@ SANITIZED_ATTRIBUTES = {
     "channel_priority": "flexible",
     "requested_packages": [PACKAGE],
     "resolved_packages": [RECORD],
+    "missing_packages": [PACKAGE],
 }
 
 
@@ -143,6 +142,8 @@ SANITIZED_ATTRIBUTES = {
             id="no-recursive-decoding",
         ),
         pytest.param("t/SECRET/chan", "chan", id="leading-token"),
+        # Any /t/<x> segment is removed, even after the name.
+        pytest.param("conda-forge/t/abc", "conda-forge", id="token-after-name"),
         # Conda treats these synthetic token/userinfo combinations as channel names.
         pytest.param(
             "t/SECRET/user:SECRET@host.example/chan",
@@ -249,7 +250,6 @@ def test_emit_sanitizes_before_transform(
         pytest.param("channel_priority", "bogus", id="unknown-priority"),
         pytest.param("exception_name", "FooPluginError", id="unknown-exception"),
         pytest.param("requested_packages", None, id="none"),
-        pytest.param("requested_packages", [1234], id="not-a-string"),
         pytest.param("channels", [1234], id="channel-not-a-string"),
         pytest.param(
             "channels", "https://host.example/t/SECRET/chan", id="channels-string"
@@ -261,36 +261,13 @@ def test_bad_values_are_dropped(key: str, value: Any) -> None:
     assert key not in core.sanitize_attributes({key: value})
 
 
-@pytest.mark.parametrize("key", ["requested_packages", "missing_packages"])
-@pytest.mark.parametrize(
-    "value, expected",
-    [
-        pytest.param({"numpy": "SECRET"}, None, id="mapping"),
-        pytest.param("numpy", None, id="string"),
-        pytest.param(["numpy", "python"], ["numpy", "python"], id="list"),
-        pytest.param(("numpy", "python"), ("numpy", "python"), id="tuple"),
-        pytest.param([], [], id="empty-list"),
-        pytest.param((), (), id="empty-tuple"),
-        pytest.param(["numpy", 1234], None, id="invalid-item"),
-        pytest.param(("numpy", "python\n"), None, id="partial-name-match"),
-    ],
-)
-def test_package_names_are_checked_before_transform(
-    in_memory: Provider, key: str, value: Any, expected: Any
-) -> None:
-    """Providers receive only lists or tuples of valid package names."""
-    # These malformed direct API inputs are synthetic; normal capture supplies lists.
-    seen = []
-
-    def transform(event: Event) -> Event:
-        """Record the provider input before export cleanup."""
-        seen.append(event.attributes)
-        return event
-
-    in_memory.transform = transform
-    dispatcher = Dispatcher([in_memory])
-    dispatcher.emit(Event(INSTALL_SUCCESS, {key: value}))
-    assert seen == [{} if expected is None else {key: expected}]
+def test_sanitizer_error_logs_type_not_value(caplog: pytest.LogCaptureFixture) -> None:
+    """A failing sanitizer drops the attribute and logs the error type only."""
+    with caplog.at_level(logging.DEBUG):
+        assert core.sanitize_attributes({"channels": [1234]}) == {}
+    assert "channels" in caplog.text
+    assert "AttributeError" in caplog.text
+    assert "1234" not in caplog.text
 
 
 def records(provider: Provider) -> list[dict[str, Any]]:
