@@ -119,12 +119,11 @@ The core checks these attributes before calling any provider transform.
 | `channels` | Both install events | Removes URL userinfo, `/t/<token>` pairs, queries and fragments; replaces local paths with `<local>` and unparsable URLs with `<invalid>`. Keeps channel names and other URL parts. |
 | `channel_priority` | Both install events | Allows only `strict`, `flexible` and `disabled`. |
 | `requested_packages` | Both install events | Reduces specs to exact names matching `[a-z0-9_.-]+`; capture skips the event if any spec fails. The core checks names again and drops an invalid list before dispatch. |
-| `resolved_packages` | `install.success` | Keeps `name=version=build` values from package metadata unchanged. |
+| `resolved_packages` | `install.success` | Keeps `name=version=build` from package metadata unchanged. These can be private (internal package names, versions, builds, unrequested dependencies), so a provider needs its own setting and a documented reason to send them. |
 | `missing_packages` | `install.packages_not_found` | Applies the same exact-name checks as `requested_packages`; capture skips the error event if any missing spec fails. |
-| `exception_name` | `install.packages_not_found` | Allows only `PackagesNotFoundInChannelsError`; maps an unknown subclass to its nearest known parent. |
+| `exception_name` | `install.packages_not_found` | Always `PackagesNotFoundInChannelsError`; the raised subclass is not reported. The core drops any other value. |
 
-Undeclared attributes are dropped.
-Providers also get the full conda `context` in `conda_otel_providers` and must not send raw values from it.
+The core drops any attribute this table does not declare. Providers also get the full conda `context` in `conda_otel_providers`, and they must not send raw values from it.
 
 ## License
 
