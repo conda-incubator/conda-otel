@@ -1,0 +1,12 @@
+name: Feature Request
+description: Suggest a change to conda-otel.
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should change?
+      description: Describe the change you want and the problem it would solve.
+    validations:
+      required: true

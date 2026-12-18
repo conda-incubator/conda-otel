@@ -1,0 +1,20 @@
+name: Bug Report
+description: Report a problem with conda-otel.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: Remove secrets and private data from any logs, configuration, or telemetry you share.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Describe what happened, what you expected, and how to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Environment
+      description: Include your conda and conda-otel versions and any relevant provider names and versions.
