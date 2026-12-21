@@ -263,6 +263,12 @@ def test_bad_values_are_dropped(key: str, value: Any) -> None:
     assert key not in core.sanitize_attributes({key: value})
 
 
+@pytest.mark.parametrize("command", ["install", "create"])
+def test_known_commands_are_kept(command: str) -> None:
+    """Commands that core captures pass the allowlist."""
+    assert core.sanitize_attributes({"command": command}) == {"command": command}
+
+
 def test_sanitizer_error_logs_type_not_value(caplog: pytest.LogCaptureFixture) -> None:
     """A failing sanitizer drops the attribute and logs the error type only."""
     with caplog.at_level(logging.DEBUG):
