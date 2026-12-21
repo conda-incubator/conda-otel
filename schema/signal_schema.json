@@ -1,10 +1,10 @@
 {
-  "schema_version": "0.0.1",
+  "schema_version": "0.0.2",
   "event_status": {
     "install.packages_not_found": "captured",
-    "create.packages_not_found": "proposal",
+    "create.packages_not_found": "captured",
     "install.success": "captured",
-    "create.success": "proposal",
+    "create.success": "captured",
     "search.success": "proposal",
     "search.packages_not_found": "proposal"
   },
