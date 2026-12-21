@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 import pluggy
 
-from conda_otel.events import matched_events
+from conda_otel.events import Command, matched_events
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -156,7 +156,7 @@ def redact_channel(value: str) -> str:
 
 
 ATTRIBUTES: dict[str, Callable[[Any], Any]] = {
-    "command": lambda v: v if v in {"install"} else None,
+    "command": lambda v: v if v in set(Command) else None,
     # Reject a bare string instead of treating its characters as channels.
     "channels": lambda v: (
         None if isinstance(v, str) else [redact_channel(c) for c in v]
