@@ -200,6 +200,16 @@ def test_create_events_use_the_create_command(
     assert SECRET not in str(sent(in_memory))
 
 
+def test_create_without_solver_hooks_sends_no_event(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider
+) -> None:
+    """A create that skips the solver (`--clone`, `@EXPLICIT`) sends no event."""
+    capture.capture_command("create")
+    capture.report_success("create")
+    assert sent(in_memory) == []
+    assert not capture.request.active
+
+
 @pytest.mark.parametrize(
     "channels, expected",
     [
