@@ -39,11 +39,11 @@ def conda_settings() -> Iterator[CondaSetting]:
 
 @hookimpl
 def conda_pre_commands() -> Iterator[CondaPreCommand]:
-    """Start the capture for `conda install`."""
+    """Start the capture for `conda install` and `conda create`."""
     yield CondaPreCommand(
         name="conda-otel-pre-command",
         action=capture_command,
-        run_for={"install"},
+        run_for={"install", "create"},
     )
 
 
@@ -65,7 +65,7 @@ def conda_post_commands() -> Iterator[CondaPostCommand]:
     yield CondaPostCommand(
         name="conda-otel-post-command",
         action=report_success,
-        run_for={"install"},
+        run_for={"install", "create"},
     )
 
 

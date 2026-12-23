@@ -78,9 +78,11 @@ def record(name: str, version: str = "1.0", build: str = "0") -> SimpleNamespace
     return SimpleNamespace(name=name, version=version, build=build)
 
 
-def run_install(requested: tuple[str, ...] | list[str] = ("numpy",)) -> None:
+def run_install(
+    requested: tuple[str, ...] | list[str] = ("numpy",), command: str = "install"
+) -> None:
     """Run the capture hooks in the order conda calls them."""
-    capture.capture_command("install")
+    capture.capture_command(command)
     capture.capture_requested_packages(frozenset(requested), frozenset())
     capture.capture_resolved_packages("repodata.json", (), (record("numpy"),))
 
@@ -100,9 +102,26 @@ def drive_packages_not_found() -> None:
     )
 
 
+def drive_create_success() -> None:
+    """Run a successful create through the hooks."""
+    run_install(command="create")
+    capture.report_success("create")
+
+
+def drive_create_packages_not_found() -> None:
+    """Run a create that reports missing packages through the hooks."""
+    run_install(["nope"], command="create")
+    exc = PackagesNotFoundInChannelsError(["nope"], ["conda-forge"])
+    capture.report_error(
+        SimpleNamespace(exc_value=exc, exc_type=type(exc), channels=())
+    )
+
+
 CAPTURE_CASES = {
     "install.success": drive_success,
     "install.packages_not_found": drive_packages_not_found,
+    "create.success": drive_create_success,
+    "create.packages_not_found": drive_create_packages_not_found,
 }
 
 
@@ -150,6 +169,44 @@ def test_success_event(
         "resolved_packages": ("numpy=1.0=0",),
     }
     assert SECRET not in str(attrs)
+    assert not capture.request.active
+
+
+def test_create_events_use_the_create_command(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider
+) -> None:
+    """Create sends the same fields as install, with `command` set to `create`."""
+    ctx.channels = RAW_CHANNELS
+    drive_create_success()
+    drive_create_packages_not_found()
+    (success, success_attrs), (missing, missing_attrs) = sent(in_memory)
+    assert success == "create.success"
+    assert success_attrs == {
+        "command": "create",
+        "channels": tuple(REDACTED_CHANNELS),
+        "channel_priority": "flexible",
+        "requested_packages": ("numpy",),
+        "resolved_packages": ("numpy=1.0=0",),
+    }
+    assert missing == "create.packages_not_found"
+    assert missing_attrs == {
+        "command": "create",
+        "channels": tuple(REDACTED_CHANNELS),
+        "channel_priority": "flexible",
+        "requested_packages": ("nope",),
+        "missing_packages": ("nope",),
+        "exception_name": "PackagesNotFoundInChannelsError",
+    }
+    assert SECRET not in str(sent(in_memory))
+
+
+def test_create_without_solver_hooks_sends_no_event(
+    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider
+) -> None:
+    """A create that skips the solver (`--clone`, `@EXPLICIT`) sends no event."""
+    capture.capture_command("create")
+    capture.report_success("create")
+    assert sent(in_memory) == []
     assert not capture.request.active
 
 
@@ -361,14 +418,19 @@ def test_condarc_setting_with_real_context(
     capture.clear_request()
 
 
+@pytest.mark.parametrize("command", ["install", "create"])
 @pytest.mark.parametrize("flag", ["dry_run", "download_only"])
 def test_no_success_event_when_nothing_is_installed(
-    ctx: SimpleNamespace, dispatcher: Dispatcher, in_memory: Provider, flag: str
+    ctx: SimpleNamespace,
+    dispatcher: Dispatcher,
+    in_memory: Provider,
+    flag: str,
+    command: str,
 ) -> None:
     """A dry run or download-only run sends no success event."""
-    run_install()
+    run_install(command=command)
     setattr(ctx, flag, True)
-    capture.report_success("install")
+    capture.report_success(command)
     assert sent(in_memory) == []
 
 

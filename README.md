@@ -1,6 +1,6 @@
 # conda-otel
 
-A [conda](https://docs.conda.io) plugin that collects data about `conda install` and sends it to provider packages. It is vendor-neutral.
+A [conda](https://docs.conda.io) plugin that collects data about `conda install` and `conda create` and sends it to provider packages. It is vendor-neutral.
 
 > **Status:** proof of concept. Do not use in production.
 
@@ -115,19 +115,19 @@ The core checks these attributes before calling any provider transform.
 
 | Attribute | Events | What conda-otel does |
 | --- | --- | --- |
-| `command` | Both install events | Allows only `install`. |
-| `channels` | Both install events | Removes URL userinfo, `/t/<token>` pairs, queries and fragments; replaces local paths with `<local>` and unparsable URLs with `<invalid>`. Keeps channel names and other URL parts. |
-| `channel_priority` | Both install events | Allows only `strict`, `flexible` and `disabled`. |
-| `requested_packages` | Both install events | Reduces specs to exact names matching `[a-z0-9_.-]+`; capture skips the event if any spec fails. |
-| `resolved_packages` | `install.success` | Keeps `name=version=build` from package metadata unchanged. These can be private (internal package names, versions, builds, unrequested dependencies), so a provider needs its own setting and a documented reason to send them. |
-| `missing_packages` | `install.packages_not_found` | Applies the same exact-name checks as `requested_packages`; capture skips the error event if any missing spec fails. |
-| `exception_name` | `install.packages_not_found` | Always `PackagesNotFoundInChannelsError`; the raised subclass is not reported. The core drops any other value. |
+| `command` | All four events | Allows only `install` and `create`. |
+| `channels` | All four events | Removes URL userinfo, `/t/<token>` pairs, queries and fragments; replaces local paths with `<local>` and unparsable URLs with `<invalid>`. Keeps channel names and other URL parts. |
+| `channel_priority` | All four events | Allows only `strict`, `flexible` and `disabled`. |
+| `requested_packages` | All four events | Reduces specs to exact names matching `[a-z0-9_.-]+`; capture skips the event if any spec fails. |
+| `resolved_packages` | `install.success`, `create.success` | Keeps `name=version=build` from package metadata unchanged. These can be private (internal package names, versions, builds, unrequested dependencies), so a provider needs its own setting and a documented reason to send them. |
+| `missing_packages` | `install.packages_not_found`, `create.packages_not_found` | Applies the same exact-name checks as `requested_packages`; capture skips the error event if any missing spec fails. |
+| `exception_name` | `install.packages_not_found`, `create.packages_not_found` | Always `PackagesNotFoundInChannelsError`; the raised subclass is not reported. The core drops any other value. |
 
 The core drops any attribute this table does not declare. Providers also get the full conda `context` in `conda_otel_providers`, and they must not send raw values from it.
 
 ## Telemetry schema
 
-The [schema examples](schema/signal_schema.json) and [field reference](schema/README.md) describe the vendor-neutral event and resource fields. Core captures `install` events only. The `create` and `search` examples are proposals.
+The [schema examples](schema/signal_schema.json) and [field reference](schema/README.md) describe the vendor-neutral event and resource fields. Core captures `install` and `create` events. The `search` examples are proposals.
 
 ## License
 

@@ -12,12 +12,12 @@ In the field `event_status`, `captured` means core can capture the event and pro
 | --- | --- | --- |
 | `install.success` | Captured | An install finishes with a captured request and solver result. Dry runs and download-only runs do not count. |
 | `install.packages_not_found` | Captured | An install raises `PackagesNotFoundInChannelsError` and core can extract the requested and missing package names. |
-| `create.success` | Proposal | An environment creation succeeds. |
-| `create.packages_not_found` | Proposal | Requested packages are not found during environment creation. |
+| `create.success` | Captured | A create finishes with a captured request and solver result. Dry runs, download-only runs, `--clone` and `@EXPLICIT` creates do not count. |
+| `create.packages_not_found` | Captured | A create raises `PackagesNotFoundInChannelsError` and core can extract the requested and missing package names. |
 | `search.success` | Proposal | A package search succeeds. |
 | `search.packages_not_found` | Proposal | A package search fails because the requested packages were not found. |
 
-For each captured install outcome, core supplies all applicable example attributes except `truncated`. Providers can choose to customize fields before export.
+For each captured install or create outcome, core supplies all applicable example attributes except `truncated`. Providers can choose to customize fields before export.
 
 | Attribute | Type | Meaning | Appears in examples |
 | --- | --- | --- | --- |

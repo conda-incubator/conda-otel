@@ -1,4 +1,4 @@
-"""Capture conda install data and send it as neutral events."""
+"""Capture conda install and create data and send it as neutral events."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ PACKAGE_NAME: re.Pattern[str] = re.compile(r"[a-z0-9_.-]+")
 
 @dataclass
 class InstallRequest:
-    """State of the current `conda install` command.
+    """State of the current `conda install` or `conda create` command.
 
     Filled by the pre-command, pre-solve and post-solve hooks.
     Read and cleared by the exception observer or the post-command hook.
@@ -39,6 +39,7 @@ class InstallRequest:
     #: True when the setting is on and at least one provider is running.
     #: When False, the later hooks do nothing.
     active: bool = False
+    command: Command | None = None
     channels: list[str] | None = None
     requested_names: list[str] | None = None
     resolved_packages: list[str] | None = None
@@ -74,6 +75,7 @@ def package_names(specs: list[Any]) -> list[str] | None:
 def clear_request() -> None:
     """Reset the captured state."""
     request.active = False
+    request.command = None
     request.channels = None
     request.requested_names = None
     request.resolved_packages = None
@@ -94,6 +96,7 @@ def capture_command(command: str) -> None:
             and get_dispatcher()
         ):
             request.active = True
+            request.command = Command(command)
             # Both events use the configured channels.
             request.channels = [redact_channel(channel) for channel in context.channels]
     except Exception:
@@ -145,7 +148,8 @@ def report_error(event: CondaExceptionEvent) -> None:
     Clear the state on every error.
     """
     try:
-        if not request.active or request.requested_names is None:
+        command = request.command
+        if not request.active or command is None or request.requested_names is None:
             return
         if not isinstance(event.exc_value, PackagesNotFoundInChannelsError):
             return
@@ -154,9 +158,9 @@ def report_error(event: CondaExceptionEvent) -> None:
             return
         send(
             Event(
-                event_name(Command.INSTALL, Outcome.PACKAGES_NOT_FOUND),
+                event_name(command, Outcome.PACKAGES_NOT_FOUND),
                 {
-                    "command": "install",
+                    "command": command.value,
                     "channels": request.channels,
                     "channel_priority": str(context.channel_priority),
                     "requested_packages": request.requested_names,
@@ -173,13 +177,15 @@ def report_error(event: CondaExceptionEvent) -> None:
 
 
 def report_success(command: str) -> None:
-    """Post-command hook: send an event for a finished install."""
+    """Post-command hook: send an event for a finished install or create."""
     try:
+        kind = request.command
         # These flags reach this hook when nothing was installed.
         if context.dry_run or context.download_only:
             return
         if (
             not request.active
+            or kind is None
             or request.requested_names is None
             or request.resolved_packages is None
             or request.channels is None
@@ -187,9 +193,9 @@ def report_success(command: str) -> None:
             return
         send(
             Event(
-                event_name(Command.INSTALL, Outcome.SUCCESS),
+                event_name(kind, Outcome.SUCCESS),
                 {
-                    "command": "install",
+                    "command": kind.value,
                     "channels": request.channels,
                     "channel_priority": str(context.channel_priority),
                     "requested_packages": request.requested_names,
